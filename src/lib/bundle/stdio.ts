@@ -12,6 +12,7 @@ import type { DeployPayload } from "@smithery/api/resources/servers/deployments"
 import chalk from "chalk"
 
 import { buildServer } from "../build.js"
+import { loadProjectConfig } from "../config-loader.js"
 import { createMcpbManifest, MCPB_ENTRY_POINT } from "./mcpb-manifest.js"
 import { type ScanResult, scanModule } from "./scan.js"
 
@@ -114,6 +115,11 @@ export async function buildStdioBundle(
 		source: gitInfo,
 	}
 
+	const prepackCommand = resolvePrepackCommand()
+	if (prepackCommand) {
+		runPrepackCommand(prepackCommand, outDir)
+	}
+
 	console.log(chalk.cyan("\nPacking MCPB bundle..."))
 
 	const mcpbManifest = createMcpbManifest(scanResult)
@@ -151,6 +157,39 @@ export async function buildStdioBundle(
 	)
 
 	return { outDir, payload, moduleFile, mcpbFile }
+}
+
+function resolvePrepackCommand(): string | null {
+	const envCommand =
+		process.env.SMITHERY_STDIO_PREPACK_COMMAND ??
+		process.env.SMITHERY_PREPACK_COMMAND
+	if (envCommand?.trim()) {
+		return envCommand.trim()
+	}
+
+	const configCommand = loadProjectConfig()?.build?.prepackCommand
+	if (configCommand?.trim()) {
+		return configCommand.trim()
+	}
+
+	return null
+}
+
+function runPrepackCommand(command: string, outDir: string): void {
+	console.log(chalk.cyan("\nRunning stdio prepack command..."))
+	console.log(chalk.dim(`  ${command}`))
+	const shell =
+		process.platform === "win32"
+			? (process.env.ComSpec ?? "cmd.exe")
+			: (process.env.SHELL ?? "/bin/sh")
+	execSync(command, {
+		stdio: "inherit",
+		shell,
+		env: {
+			...process.env,
+			SMITHERY_STDIO_OUT_DIR: outDir,
+		},
+	})
 }
 
 function getGitInfo(): { commit?: string; branch?: string } {
